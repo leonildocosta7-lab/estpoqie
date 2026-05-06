@@ -1,0 +1,1106 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="google" content="notranslate" />
+  <title>Cockpit de Estoque</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Syne:wght@400;600;700;800&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    /* ============================
+       CSS VARIABLES & RESET
+    ============================ */
+    :root {
+      --bg-base:        #0a0d14;
+      --bg-surface:     #111520;
+      --bg-card:        #161b2a;
+      --bg-card-alt:    #131825;
+      --border:         #1e2840;
+      --border-glow:    #2a3a60;
+
+      --accent-cyan:    #38bdf8;
+      --accent-violet:  #a78bfa;
+      --accent-green:   #4ade80;
+      --accent-red:     #f87171;
+      --accent-amber:   #fbbf24;
+      --accent-orange:  #fb923c;
+
+      --text-primary:   #e2e8f0;
+      --text-secondary: #8899bb;
+      --text-muted:     #4a5980;
+
+      --font-display:   'Syne', sans-serif;
+      --font-mono:      'Space Mono', monospace;
+
+      --shadow-glow:    0 0 40px rgba(56,189,248,0.08);
+      --radius:         12px;
+      --radius-sm:      8px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    html { scroll-behavior: smooth; }
+
+    body {
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-display);
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Scanline texture overlay */
+    body::before {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        transparent,
+        transparent 2px,
+        rgba(0,0,0,0.04) 2px,
+        rgba(0,0,0,0.04) 4px
+      );
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    /* ============================
+       HEADER
+    ============================ */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 32px;
+      border-bottom: 1px solid var(--border);
+      background: linear-gradient(90deg, rgba(56,189,248,0.03) 0%, transparent 100%);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      backdrop-filter: blur(20px);
+    }
+
+    .logo {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .logo-icon {
+      width: 36px;
+      height: 36px;
+      background: linear-gradient(135deg, var(--accent-cyan), var(--accent-violet));
+      border-radius: 8px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 18px;
+    }
+
+    .logo-text {
+      font-size: 18px;
+      font-weight: 800;
+      letter-spacing: -0.5px;
+      color: var(--text-primary);
+    }
+
+    .logo-text span {
+      color: var(--accent-cyan);
+    }
+
+    .header-right {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+    }
+
+    .status-dot {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+    }
+
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--accent-green);
+      box-shadow: 0 0 8px var(--accent-green);
+      animation: pulse-dot 2s infinite;
+    }
+
+    .dot.loading { background: var(--accent-amber); box-shadow: 0 0 8px var(--accent-amber); }
+    .dot.error   { background: var(--accent-red);   box-shadow: 0 0 8px var(--accent-red); animation: none; }
+
+    @keyframes pulse-dot {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.4; }
+    }
+
+    /* ============================
+       MAIN LAYOUT
+    ============================ */
+    main {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 32px;
+    }
+
+    /* ============================
+       KPI BAR
+    ============================ */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 16px;
+      margin-bottom: 32px;
+    }
+
+    .kpi-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      position: relative;
+      overflow: hidden;
+      transition: border-color 0.3s, transform 0.2s;
+      animation: fade-in 0.5s ease both;
+    }
+
+    .kpi-card:hover {
+      border-color: var(--border-glow);
+      transform: translateY(-2px);
+    }
+
+    .kpi-card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 2px;
+      background: var(--accent-line, var(--accent-cyan));
+      opacity: 0.7;
+    }
+
+    .kpi-label {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      letter-spacing: 1.5px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+    }
+
+    .kpi-value {
+      font-size: 28px;
+      font-weight: 800;
+      color: var(--text-primary);
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .kpi-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .kpi-card:nth-child(1) { --accent-line: var(--accent-cyan); }
+    .kpi-card:nth-child(2) { --accent-line: var(--accent-green); }
+    .kpi-card:nth-child(3) { --accent-line: var(--accent-violet); }
+    .kpi-card:nth-child(4) { --accent-line: var(--accent-green); }
+    .kpi-card:nth-child(5) { --accent-line: var(--accent-red); }
+    .kpi-card:nth-child(6) { --accent-line: var(--accent-amber); }
+
+    /* ============================
+       TOOLBAR
+    ============================ */
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 24px;
+      flex-wrap: wrap;
+    }
+
+    .search-wrap {
+      flex: 1;
+      min-width: 260px;
+      position: relative;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 14px;
+      top: 50%;
+      transform: translateY(-50%);
+      color: var(--text-muted);
+      font-size: 16px;
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      padding: 12px 14px 12px 42px;
+      outline: none;
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .search-input:focus {
+      border-color: var(--accent-cyan);
+      box-shadow: 0 0 0 3px rgba(56,189,248,0.1);
+    }
+
+    .search-input::placeholder { color: var(--text-muted); }
+
+    .btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 18px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+      white-space: nowrap;
+    }
+
+    .btn:hover {
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+      background: rgba(56,189,248,0.06);
+    }
+
+    .btn.active {
+      border-color: var(--accent-cyan);
+      color: var(--accent-cyan);
+      background: rgba(56,189,248,0.1);
+    }
+
+    .btn-icon { font-size: 16px; }
+
+    /* Threshold control */
+    .threshold-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 8px 14px;
+    }
+
+    .threshold-label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      white-space: nowrap;
+    }
+
+    .threshold-input {
+      width: 64px;
+      background: transparent;
+      border: none;
+      color: var(--accent-amber);
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      text-align: center;
+      outline: none;
+    }
+
+    /* ============================
+       RESULTS BAR
+    ============================ */
+    .results-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .results-count {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .results-count strong {
+      color: var(--accent-cyan);
+    }
+
+    .sort-options {
+      display: flex;
+      gap: 6px;
+    }
+
+    .sort-btn {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      padding: 5px 12px;
+      border-radius: 20px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .sort-btn:hover, .sort-btn.active {
+      border-color: var(--accent-violet);
+      color: var(--accent-violet);
+      background: rgba(167,139,250,0.08);
+    }
+
+    /* ============================
+       CARDS GRID
+    ============================ */
+    .cards-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+      gap: 16px;
+    }
+
+    .item-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      position: relative;
+      overflow: hidden;
+      transition: all 0.25s;
+      animation: slide-up 0.4s ease both;
+    }
+
+    .item-card:nth-child(even) { background: var(--bg-card-alt); }
+
+    .item-card:hover {
+      border-color: var(--border-glow);
+      transform: translateY(-3px);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.4);
+    }
+
+    /* Side accent bar */
+    .item-card::before {
+      content: '';
+      position: absolute;
+      left: 0; top: 0; bottom: 0;
+      width: 3px;
+      background: var(--card-accent, var(--border-glow));
+      border-radius: 3px 0 0 3px;
+    }
+
+    .item-card.highlight-max { --card-accent: var(--accent-green); border-color: rgba(74,222,128,0.25); }
+    .item-card.highlight-min { --card-accent: var(--accent-red);   border-color: rgba(248,113,113,0.25); }
+    .item-card.highlight-low { --card-accent: var(--accent-amber);  border-color: rgba(251,191,36,0.25); }
+    .item-card.highlight-critical { --card-accent: var(--accent-orange); border-color: rgba(251,146,60,0.3); }
+
+    .card-badge {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 1px;
+      padding: 3px 8px;
+      border-radius: 20px;
+      font-weight: 700;
+    }
+
+    .badge-max  { background: rgba(74,222,128,0.15);  color: var(--accent-green);  border: 1px solid rgba(74,222,128,0.3); }
+    .badge-min  { background: rgba(248,113,113,0.15); color: var(--accent-red);    border: 1px solid rgba(248,113,113,0.3); }
+    .badge-low  { background: rgba(251,191,36,0.15);  color: var(--accent-amber);  border: 1px solid rgba(251,191,36,0.3); }
+    .badge-crit { background: rgba(251,146,60,0.15);  color: var(--accent-orange); border: 1px solid rgba(251,146,60,0.3); }
+
+    .card-code {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      letter-spacing: 1px;
+      margin-bottom: 6px;
+    }
+
+    .card-name {
+      font-size: 14px;
+      font-weight: 700;
+      color: var(--text-primary);
+      line-height: 1.4;
+      margin-bottom: 16px;
+      padding-right: 60px;
+    }
+
+    .card-stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+
+    .stat-block {
+      background: rgba(0,0,0,0.2);
+      border-radius: var(--radius-sm);
+      padding: 10px 8px;
+      text-align: center;
+    }
+
+    .stat-label {
+      font-family: var(--font-mono);
+      font-size: 9px;
+      letter-spacing: 1px;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+
+    .stat-value {
+      font-family: var(--font-mono);
+      font-size: 16px;
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .stat-total .stat-label { color: var(--accent-cyan); }
+    .stat-total .stat-value { color: var(--accent-cyan); }
+
+    .stat-free .stat-label  { color: var(--accent-green); }
+    .stat-free .stat-value  { color: var(--accent-green); }
+
+    .stat-blocked .stat-label { color: var(--accent-red); }
+    .stat-blocked .stat-value { color: var(--accent-red); }
+
+    .card-bar {
+      margin-top: 14px;
+      height: 4px;
+      background: rgba(255,255,255,0.05);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+
+    .card-bar-fill {
+      height: 100%;
+      background: linear-gradient(90deg, var(--accent-green), var(--accent-cyan));
+      border-radius: 2px;
+      transition: width 0.6s ease;
+    }
+
+    /* ============================
+       QR CODE READER
+    ============================ */
+    .qr-modal {
+      display: none;
+      position: fixed;
+      inset: 0;
+      z-index: 200;
+      background: rgba(0,0,0,0.85);
+      backdrop-filter: blur(8px);
+      align-items: center;
+      justify-content: center;
+    }
+
+    .qr-modal.open { display: flex; }
+
+    .qr-box {
+      background: var(--bg-card);
+      border: 1px solid var(--border-glow);
+      border-radius: var(--radius);
+      padding: 28px;
+      width: min(400px, 90vw);
+      position: relative;
+    }
+
+    .qr-title {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 6px;
+      color: var(--accent-cyan);
+    }
+
+    .qr-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--text-muted);
+      margin-bottom: 20px;
+    }
+
+    #qr-reader { border-radius: var(--radius-sm); overflow: hidden; }
+
+    .qr-close {
+      position: absolute;
+      top: 16px; right: 16px;
+      background: rgba(248,113,113,0.15);
+      border: 1px solid rgba(248,113,113,0.3);
+      color: var(--accent-red);
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .qr-close:hover { background: rgba(248,113,113,0.25); }
+
+    /* ============================
+       LOADING / ERROR
+    ============================ */
+    .state-screen {
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 360px;
+      gap: 16px;
+    }
+
+    .state-screen.visible { display: flex; }
+
+    .spinner {
+      width: 48px;
+      height: 48px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent-cyan);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+    }
+
+    .state-title {
+      font-size: 18px;
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    .state-sub {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-muted);
+      text-align: center;
+      max-width: 400px;
+    }
+
+    .state-error .state-title { color: var(--accent-red); }
+
+    .retry-btn {
+      background: rgba(56,189,248,0.1);
+      border: 1px solid var(--accent-cyan);
+      color: var(--accent-cyan);
+      border-radius: var(--radius-sm);
+      padding: 10px 24px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+
+    .retry-btn:hover { background: rgba(56,189,248,0.2); }
+
+    /* ============================
+       EMPTY STATE
+    ============================ */
+    .empty-state {
+      display: none;
+      text-align: center;
+      padding: 60px 20px;
+    }
+
+    .empty-state.visible { display: block; }
+
+    .empty-icon { font-size: 48px; margin-bottom: 16px; opacity: 0.3; }
+
+    .empty-text {
+      font-family: var(--font-mono);
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    /* ============================
+       ANIMATIONS
+    ============================ */
+    @keyframes fade-in  { from { opacity: 0; } to { opacity: 1; } }
+    @keyframes slide-up { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes spin     { to { transform: rotate(360deg); } }
+
+    /* ============================
+       RESPONSIVE
+    ============================ */
+    @media (max-width: 768px) {
+      header { padding: 14px 16px; }
+      main   { padding: 16px; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .cards-grid { grid-template-columns: 1fr; }
+      .toolbar { flex-direction: column; align-items: stretch; }
+      .search-wrap { min-width: unset; }
+      .threshold-wrap { justify-content: space-between; }
+    }
+
+    @media (max-width: 400px) {
+      .kpi-grid { grid-template-columns: 1fr 1fr; }
+      .kpi-value { font-size: 22px; }
+    }
+
+    /* ============================
+       HIGHLIGHT CRITICAL SEARCH
+    ============================ */
+    .highlight-match {
+      background: rgba(251,191,36,0.25);
+      color: var(--accent-amber);
+      border-radius: 2px;
+      padding: 0 2px;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ===== HEADER ===== -->
+<header>
+  <div class="logo">
+    <div class="logo-icon">📦</div>
+    <div class="logo-text">COCKPIT <span>ESTOQUE</span></div>
+  </div>
+  <div class="header-right">
+    <div class="status-dot">
+      <div class="dot loading" id="status-dot"></div>
+      <span id="status-text">Carregando...</span>
+    </div>
+  </div>
+</header>
+
+<!-- ===== MAIN ===== -->
+<main>
+
+  <!-- KPI Grid -->
+  <div class="kpi-grid" id="kpi-grid">
+    <div class="kpi-card"><div class="kpi-label">Total Registros</div><div class="kpi-value" id="kpi-registros">—</div></div>
+    <div class="kpi-card"><div class="kpi-label">Total Estoque</div><div class="kpi-value" id="kpi-total">—</div></div>
+    <div class="kpi-card"><div class="kpi-label">Produtos Únicos</div><div class="kpi-value" id="kpi-unicos">—</div></div>
+    <div class="kpi-card"><div class="kpi-label">Maior Estoque</div><div class="kpi-value" id="kpi-maior-val">—</div><div class="kpi-sub" id="kpi-maior-nome">—</div></div>
+    <div class="kpi-card"><div class="kpi-label">Menor Estoque</div><div class="kpi-value" id="kpi-menor-val">—</div><div class="kpi-sub" id="kpi-menor-nome">—</div></div>
+    <div class="kpi-card"><div class="kpi-label">Total UDs</div><div class="kpi-value" id="kpi-uds">—</div></div>
+  </div>
+
+  <!-- Loading -->
+  <div class="state-screen" id="state-loading">
+    <div class="spinner"></div>
+    <div class="state-title">Carregando dados...</div>
+    <div class="state-sub">Buscando planilha do Google Sheets</div>
+  </div>
+
+  <!-- Error -->
+  <div class="state-screen state-error" id="state-error">
+    <div style="font-size:48px">⚠️</div>
+    <div class="state-title">Erro ao carregar dados</div>
+    <div class="state-sub" id="error-msg">Verifique se a planilha está publicada corretamente.</div>
+    <button class="retry-btn" onclick="loadData()">Tentar novamente</button>
+  </div>
+
+  <!-- Toolbar -->
+  <div class="toolbar" id="toolbar" style="display:none">
+    <div class="search-wrap">
+      <span class="search-icon">🔍</span>
+      <input
+        type="text"
+        class="search-input"
+        id="search-input"
+        placeholder="Buscar por nome, código..."
+        oninput="onSearch()"
+      />
+    </div>
+    <button class="btn" id="btn-qr" onclick="openQR()">
+      <span class="btn-icon">📷</span> QR Code
+    </button>
+    <div class="threshold-wrap">
+      <span class="threshold-label">ALERTA ≤</span>
+      <input type="number" class="threshold-input" id="threshold-input" value="10" min="0" oninput="renderCards()">
+    </div>
+  </div>
+
+  <!-- Results bar -->
+  <div class="results-bar" id="results-bar" style="display:none">
+    <div class="results-count">Exibindo <strong id="count-display">0</strong> produtos</div>
+    <div class="sort-options">
+      <button class="sort-btn active" onclick="setSort('desc', this)">↓ Maior</button>
+      <button class="sort-btn" onclick="setSort('asc', this)">↑ Menor</button>
+      <button class="sort-btn" onclick="setSort('name', this)">A-Z Nome</button>
+    </div>
+  </div>
+
+  <!-- Cards grid -->
+  <div class="cards-grid" id="cards-grid"></div>
+
+  <!-- Empty state -->
+  <div class="empty-state" id="empty-state">
+    <div class="empty-icon">🔎</div>
+    <div class="empty-text">Nenhum produto encontrado para "<span id="empty-term"></span>"</div>
+  </div>
+
+</main>
+
+<!-- ===== QR MODAL ===== -->
+<div class="qr-modal" id="qr-modal">
+  <div class="qr-box">
+    <div class="qr-title">📷 Leitor de QR Code</div>
+    <div class="qr-sub">Aponte a câmera para o QR Code do produto</div>
+    <div id="qr-reader"></div>
+    <button class="qr-close" onclick="closeQR()">✕ Fechar</button>
+  </div>
+</div>
+
+<script>
+/* =============================================
+   COCKPIT DE ESTOQUE — Core Logic
+   ============================================= */
+
+const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRP1eNETv2q8dDSYFVYPR4_lOE8hEFGnV1SskN-gc7fx_MD3HXLFxmNJFFZkbFK_MI7YzmJOGA9qlFJ/pub?output=csv';
+
+let allProducts = [];   // Dados agrupados
+let rawRows     = [];   // Linhas brutas CSV
+let sortMode    = 'desc';
+let qrScanner   = null;
+
+/* ---------- UTIL: parse CSV ---------- */
+function parseCSV(text) {
+  const lines = text.trim().split('\n');
+  if (lines.length < 2) throw new Error('CSV inválido ou vazio');
+
+  // Detecta separador
+  const sep = lines[0].includes(';') ? ';' : ',';
+
+  const headers = lines[0].split(sep).map(h => h.trim().replace(/^"|"$/g, '').toLowerCase());
+
+  return lines.slice(1).map(line => {
+    const cols = smartSplit(line, sep);
+    const obj = {};
+    headers.forEach((h, i) => {
+      obj[h] = (cols[i] || '').trim().replace(/^"|"$/g, '');
+    });
+    return obj;
+  });
+}
+
+function smartSplit(line, sep) {
+  // Resposta a campos com aspas que contêm o separador
+  const result = [];
+  let current = '';
+  let inQuotes = false;
+  for (let i = 0; i < line.length; i++) {
+    if (line[i] === '"') { inQuotes = !inQuotes; continue; }
+    if (line[i] === sep && !inQuotes) { result.push(current); current = ''; continue; }
+    current += line[i];
+  }
+  result.push(current);
+  return result;
+}
+
+/* ---------- UTIL: número seguro ---------- */
+function safeNum(val) {
+  if (!val) return 0;
+  const cleaned = String(val).replace(/\s/g, '').replace(',', '.');
+  const n = parseFloat(cleaned);
+  return isNaN(n) ? 0 : n;
+}
+
+/* ---------- UTIL: formata número ---------- */
+function fmt(n) {
+  return new Intl.NumberFormat('pt-BR').format(n);
+}
+
+/* ---------- IDENTIFICA COLUNAS ---------- */
+function detectColumns(headers) {
+  const find = (keys) => headers.find(h => keys.some(k => h.includes(k))) || null;
+
+  return {
+    name:    find(['descri', 'mater', 'nome', 'material']),
+    code:    find(['cod', 'número', 'numero', 'cod.', 'nro']),
+    qty:     find(['qtd', 'quant', 'estoque', 'total', 'saldo']),
+    free:    find(['livre', 'dispon', 'unrestrict']),
+    blocked: find(['bloq', 'block', 'reserv']),
+    ud:      find(['ud', 'unid']),
+  };
+}
+
+/* ---------- AGRUPA MATERIAIS ---------- */
+function groupMaterials(rows) {
+  const headers = Object.keys(rows[0] || {});
+  const cols = detectColumns(headers);
+
+  const map = new Map();
+
+  rows.forEach(row => {
+    const name = cols.name ? row[cols.name] : Object.values(row)[0];
+    const code = cols.code ? row[cols.code] : '';
+    if (!name) return;
+
+    const key = name.trim().toUpperCase();
+
+    const qty     = safeNum(cols.qty     ? row[cols.qty]     : 0);
+    const free    = safeNum(cols.free    ? row[cols.free]    : 0);
+    const blocked = safeNum(cols.blocked ? row[cols.blocked] : 0);
+    const ud      = cols.ud ? row[cols.ud] : '';
+
+    if (map.has(key)) {
+      const e = map.get(key);
+      e.qty     += qty;
+      e.free    += free;
+      e.blocked += blocked;
+    } else {
+      map.set(key, { name: name.trim(), code, qty, free, blocked, ud });
+    }
+  });
+
+  return Array.from(map.values());
+}
+
+/* ---------- CARREGA DADOS ---------- */
+async function loadData() {
+  showState('loading');
+
+  try {
+    const res = await fetch(CSV_URL);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+
+    rawRows = parseCSV(text);
+    if (!rawRows.length) throw new Error('Planilha sem dados');
+
+    allProducts = groupMaterials(rawRows);
+
+    updateKPIs();
+    showState('data');
+    renderCards();
+
+    // Auto-busca produto crítico
+    autoBuscaCritico();
+
+    // Status: online
+    setStatus('online', `Atualizado • ${allProducts.length} produtos`);
+
+  } catch (err) {
+    console.error(err);
+    document.getElementById('error-msg').textContent =
+      `Erro: ${err.message}. Verifique se a planilha está publicada corretamente.`;
+    showState('error');
+    setStatus('error', 'Erro de conexão');
+  }
+}
+
+/* ---------- MOSTRA ESTADO ---------- */
+function showState(state) {
+  document.getElementById('state-loading').classList.toggle('visible', state === 'loading');
+  document.getElementById('state-error').classList.toggle('visible',   state === 'error');
+  document.getElementById('toolbar').style.display      = state === 'data' ? 'flex' : 'none';
+  document.getElementById('results-bar').style.display  = state === 'data' ? 'flex' : 'none';
+}
+
+/* ---------- STATUS ---------- */
+function setStatus(type, text) {
+  const dot  = document.getElementById('status-dot');
+  const span = document.getElementById('status-text');
+  dot.className = `dot ${type === 'online' ? '' : type}`;
+  span.textContent = text;
+}
+
+/* ---------- KPIs ---------- */
+function updateKPIs() {
+  const total   = allProducts.reduce((s, p) => s + p.qty, 0);
+  const totalUd = rawRows.length;
+
+  const sorted  = [...allProducts].sort((a, b) => b.qty - a.qty);
+  const maxP    = sorted[0]   || {};
+  const minP    = sorted[sorted.length - 1] || {};
+
+  document.getElementById('kpi-registros').textContent = fmt(rawRows.length);
+  document.getElementById('kpi-total').textContent     = fmt(total);
+  document.getElementById('kpi-unicos').textContent    = fmt(allProducts.length);
+  document.getElementById('kpi-maior-val').textContent = fmt(maxP.qty || 0);
+  document.getElementById('kpi-maior-nome').textContent = maxP.name || '—';
+  document.getElementById('kpi-menor-val').textContent = fmt(minP.qty || 0);
+  document.getElementById('kpi-menor-nome').textContent = minP.name || '—';
+  document.getElementById('kpi-uds').textContent       = fmt(totalUd);
+}
+
+/* ---------- RENDER CARDS ---------- */
+function renderCards() {
+  const query     = document.getElementById('search-input').value.trim().toLowerCase();
+  const threshold = parseInt(document.getElementById('threshold-input').value) || 10;
+
+  const sorted = [...allProducts].sort((a, b) => {
+    if (sortMode === 'desc') return b.qty - a.qty;
+    if (sortMode === 'asc')  return a.qty - b.qty;
+    return a.name.localeCompare(b.name, 'pt-BR');
+  });
+
+  const maxQty = sorted.length ? sorted[0].qty : 0;
+  const globalMax = [...sorted].sort((a, b) => b.qty - a.qty)[0]?.qty || 0;
+  const globalMin = [...sorted].sort((a, b) => a.qty - b.qty)[0]?.qty || 0;
+
+  const filtered = query
+    ? sorted.filter(p =>
+        p.name.toLowerCase().includes(query) ||
+        p.code.toLowerCase().includes(query)
+      )
+    : sorted;
+
+  const grid       = document.getElementById('cards-grid');
+  const emptyState = document.getElementById('empty-state');
+
+  grid.innerHTML = '';
+
+  if (!filtered.length) {
+    emptyState.classList.add('visible');
+    document.getElementById('empty-term').textContent = query;
+    document.getElementById('count-display').textContent = '0';
+    return;
+  }
+
+  emptyState.classList.remove('visible');
+  document.getElementById('count-display').textContent = filtered.length;
+
+  filtered.forEach((p, i) => {
+    const isMax  = p.qty === globalMax;
+    const isMin  = p.qty === globalMin;
+    const isLow  = p.qty <= threshold && p.qty > 0;
+    const isCrit = p.qty === 0;
+
+    let cls   = 'item-card';
+    let badge = '';
+
+    if (isCrit)       { cls += ' highlight-critical'; badge = '<div class="card-badge badge-crit">CRÍTICO</div>'; }
+    else if (isMax)   { cls += ' highlight-max';       badge = '<div class="card-badge badge-max">▲ MAIOR</div>'; }
+    else if (isMin)   { cls += ' highlight-min';       badge = '<div class="card-badge badge-min">▼ MENOR</div>'; }
+    else if (isLow)   { cls += ' highlight-low';       badge = '<div class="card-badge badge-low">⚠ BAIXO</div>'; }
+
+    const pct     = maxQty > 0 ? Math.min((p.qty / maxQty) * 100, 100) : 0;
+    const nameFmt = query ? highlightText(p.name, query) : escapeHtml(p.name);
+    const codeFmt = p.code ? `<div class="card-code">${escapeHtml(p.code)}</div>` : '';
+
+    const card = document.createElement('div');
+    card.className = cls;
+    card.style.animationDelay = `${i * 0.03}s`;
+    card.innerHTML = `
+      ${badge}
+      ${codeFmt}
+      <div class="card-name">${nameFmt}</div>
+      <div class="card-stats">
+        <div class="stat-block stat-total">
+          <div class="stat-label">TOTAL</div>
+          <div class="stat-value">${fmt(p.qty)}</div>
+        </div>
+        <div class="stat-block stat-free">
+          <div class="stat-label">LIVRE</div>
+          <div class="stat-value">${fmt(p.free)}</div>
+        </div>
+        <div class="stat-block stat-blocked">
+          <div class="stat-label">BLOQ.</div>
+          <div class="stat-value">${fmt(p.blocked)}</div>
+        </div>
+      </div>
+      <div class="card-bar">
+        <div class="card-bar-fill" style="width:${pct}%"></div>
+      </div>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+/* ---------- HIGHLIGHT TEXT ---------- */
+function highlightText(text, query) {
+  const escaped = escapeRegExp(query);
+  return escapeHtml(text).replace(
+    new RegExp(`(${escaped})`, 'gi'),
+    '<span class="highlight-match">$1</span>'
+  );
+}
+
+function escapeHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/* ---------- BUSCA ---------- */
+function onSearch() {
+  renderCards();
+}
+
+/* ---------- AUTO-BUSCA CRÍTICO ---------- */
+function autoBuscaCritico() {
+  const target = 'avb50';
+  const fallback = ['avb50', '10mm'];
+
+  const exact = allProducts.find(p => p.name.toLowerCase().includes(target));
+  if (exact) return; // já está nos dados, não precisa forçar filtro
+
+  const approx = allProducts.find(p =>
+    fallback.every(k => p.name.toLowerCase().includes(k))
+  );
+  if (approx) {
+    document.getElementById('search-input').value = approx.name.substring(0, 20);
+    renderCards();
+  }
+}
+
+/* ---------- SORT ---------- */
+function setSort(mode, btn) {
+  sortMode = mode;
+  document.querySelectorAll('.sort-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderCards();
+}
+
+/* ---------- QR CODE ---------- */
+function openQR() {
+  document.getElementById('qr-modal').classList.add('open');
+
+  if (qrScanner) { qrScanner.clear(); qrScanner = null; }
+
+  qrScanner = new Html5Qrcode('qr-reader');
+  qrScanner.start(
+    { facingMode: 'environment' },
+    { fps: 10, qrbox: { width: 240, height: 240 } },
+    (decoded) => {
+      document.getElementById('search-input').value = decoded;
+      renderCards();
+      closeQR();
+    },
+    () => {}
+  ).catch(err => {
+    document.getElementById('qr-reader').innerHTML =
+      `<p style="color:var(--accent-red);font-family:var(--font-mono);font-size:12px;padding:16px;">
+        Câmera não disponível: ${err}
+      </p>`;
+  });
+}
+
+function closeQR() {
+  document.getElementById('qr-modal').classList.remove('open');
+  if (qrScanner) {
+    qrScanner.stop().catch(() => {});
+    qrScanner = null;
+  }
+}
+
+/* ---------- INIT ---------- */
+document.addEventListener('DOMContentLoaded', loadData);
+</script>
+</body>
+</html>
